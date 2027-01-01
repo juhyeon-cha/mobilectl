@@ -1,0 +1,22 @@
+{
+  "agent_cli": "/absolute/path/to/node_modules/@expo/agent-cli/bin/cli.js",
+  "avd": "Example_AVD",
+  "env": {
+    "DEVELOPER_DIR": "/Applications/Xcode.app/Contents/Developer",
+    "ANDROID_HOME": "/absolute/path/to/Android/sdk",
+    "JAVA_HOME": "/absolute/path/to/jdk/Contents/Home"
+  },
+  "path": ["/absolute/path/to/node/bin", "/absolute/path/to/Android/sdk/platform-tools", "/absolute/path/to/Android/sdk/emulator", "/opt/homebrew/bin"],
+  "projects": {
+    "example": {
+      "source": "/absolute/path/to/repo",
+      "verify": "/absolute/path/to/detached-worktree",
+      "subdir": "",
+      "deps": "SHA256_OF_INSTALLED_PACKAGE_LOCK",
+      "ios": "SIMULATOR_UDID",
+      "bundle": "org.example.app",
+      "scheme": "Example",
+      "link": "example://expo-development-client/?url=http%3A%2F%2F127.0.0.1%3A8081"
+    }
+  }
+}

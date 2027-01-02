@@ -13,6 +13,8 @@ mobilectl plan example ios --source "$PWD"
 mobilectl test example ios --source "$PWD" --wait 120
 mobilectl test example android --source "$PWD"
 mobilectl build example ios
+mobilectl open example android --source "$PWD"
+mobilectl close example
 ```
 
 - `--source`에는 검증할 Git 작업 폴더를 지정합니다. 생략하면 설정 파일의 source를 씁니다. 커밋되지 않은 변경이나 다른 저장소가 감지되면 중단합니다.
@@ -20,6 +22,8 @@ mobilectl build example ios
 - `preview`는 프로젝트의 Storybook을 실행합니다. 종료하려면 Ctrl+C를 누르세요.
 - `plan`은 실행 상태와 빌드 재사용 여부를 보여줍니다. `test`는 Expo가 계산한 네이티브 입력의 지문과 산출물을 확인하고 필요할 때 빌드합니다. `build`는 빌드를 명시적으로 요청합니다.
 - `test`는 전용 Metro 서버와 지정한 기기를 시작하고 디버그 앱을 설치합니다. Expo Agent CLI의 `smoke --no-start`로 앱이 실행되는지 검사하고 화면을 저장합니다. 기능별 동작이나 실제 센서 검증은 별도입니다.
+- `open`은 `test`와 같은 조건에서 시작하지만 smoke 검사를 하지 않고 기기, 앱, Metro를 켜 둡니다. 화면을 직접 눌러 볼 때 씁니다. 켜 둔 동안 잠금을 유지하므로 다른 기기 작업은 시작되지 않습니다. `close`, Ctrl+C, 시간 제한(`--minutes`, 기본 60분) 가운데 하나로 끝나며, `open`이 시작한 기기와 Metro만 정리합니다.
+- `close`는 해당 프로젝트의 `open`을 끝내고 정리될 때까지 기다립니다. 직접 켠 기기나 다른 프로젝트의 세션은 끄지 않습니다.
 - `--wait`는 다른 mobilectl 잠금을 기다리는 초 단위 시간입니다. 기본값은 0입니다. 외부 빌드, 켜진 기기, 8081 포트가 감지되면 기존 세션을 보존하고 종료합니다.
 - `cleanup --dry-run`은 캐시 크기만 표시합니다. 자동 삭제는 지원하지 않습니다.
 

@@ -205,9 +205,9 @@ def android_start(stack, root, avd, apk, p):
     return adb
 
 
-def smoke(root, out, cfg, p, target, binary):
+@contextlib.contextmanager
+def session(root, out, cfg, p, target, binary):
     android = target == "android"
-    platform = "android" if android else "ios"
     require(not listening(8081), "8081 포트의 기존 서버를 보존합니다.")
     with contextlib.ExitStack() as stack:
         metro = stack.enter_context(background(root / "node_modules/.bin/expo", "start",
@@ -233,12 +233,42 @@ def smoke(root, out, cfg, p, target, binary):
                 run(*SIM, "install", watch, binary / "Watch" / p["watch_app"])
                 run(*SIM, "launch", watch, p["watch_bundle"])
                 run(*SIM, "io", watch, "screenshot", out / "watch.png")
+        yield metro
+
+
+def smoke(root, out, cfg, p, target, binary):
+    platform = "android" if target == "android" else "ios"
+    with session(root, out, cfg, p, target, binary) as metro:
         shot = out / (platform + ".png")
         require(metro.poll() is None, "Metro가 종료되었습니다.")
         run("node", cfg["agent_cli"], "smoke", "--" + platform, "--no-start",
             "--port", "8081", "--screenshot", shot, cwd=root, timeout=200)
         require(shot.stat().st_size > 0, "화면 캡처가 비었습니다.")
         print(shot)
+
+
+def hold(root, out, cfg, p, target, binary, minutes):
+    """close가 표시 파일을 지우거나 시간이 다 되면 이 실행이 시작한 것만 정리한다."""
+    mark = out / "open"
+    mark.write_text(target)
+    try:
+        with session(root, out, cfg, p, target, binary) as metro:
+            print(f"열림 {target}, 최대 {minutes}분. 끝나면 mobilectl close를 실행하세요.", flush=True)
+            until = time.monotonic() + minutes * 60
+            while mark.exists() and time.monotonic() < until:
+                require(metro.poll() is None, "Metro가 종료되었습니다.")
+                time.sleep(1)
+    finally:
+        mark.unlink(missing_ok=True)
+
+
+def close(out, lock):
+    """이 프로젝트의 open만 끝낸다. 잠금이 풀리면 기기와 Metro도 정리된 것이다."""
+    mark = out / "open"
+    require(mark.exists(), "열어 둔 기기가 없습니다.")
+    mark.unlink(missing_ok=True)
+    with lease(lock, 90):
+        print("닫음")
 
 
 def native(args, cfg, p, root, out):
@@ -266,6 +296,9 @@ def native(args, cfg, p, root, out):
         require(Path(cfg["agent_cli"]).is_file(), "Expo Agent CLI 경로를 확인하세요.")
         check(*snapshot(), free_space(), args.reviewed)
         smoke(root, out, cfg, p, target, binary)
+    if args.command == "open":
+        check(*snapshot(), free_space(), args.reviewed)
+        hold(root, out, cfg, p, target, binary, args.minutes)
 
 
 # Guard shell entry points, including scripts commonly used by Expo projects.
@@ -315,14 +348,17 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
     commands.add_parser("cleanup").add_argument("--dry-run", required=True, action="store_true")
-    for name in ("sync", "preview", "plan", "build", "test"):
+    commands.add_parser("close").add_argument("project")
+    for name in ("sync", "preview", "plan", "build", "test", "open"):
         sub = commands.add_parser(name)
         sub.add_argument("project")
         sub.add_argument("--source", help="Git worktree to verify (clean HEAD)")
         sub.add_argument("--wait", type=int, default=0, help="Lock timeout in seconds")
-        if name in ("plan", "build", "test"):
+        if name in ("plan", "build", "test", "open"):
             sub.add_argument("platform", choices=("ios", "android", "watch"))
             sub.add_argument("--reviewed", action="store_true")
+        if name == "open":
+            sub.add_argument("--minutes", type=int, default=60, help="Close automatically after this long")
     args = parser.parse_args()
     cfg = json.loads(CONFIG.read_text())
     configure(cfg)
@@ -350,8 +386,11 @@ def main():
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", args.project), "잘못된 프로젝트 이름")
     out = CACHE / args.project
     out.mkdir(exist_ok=True)
+    if args.command == "close":
+        close(out, lock)
+        return
     with contextlib.ExitStack() as locks:
-        if args.command in ("test", "build"):
+        if args.command in ("test", "build", "open"):
             locks.enter_context(lease(lock, args.wait))
         locks.enter_context(lease(CONFIG.parent / (args.project + ".lock"), args.wait))
         root = verify_source(p, args.source, args.command == "sync")

@@ -113,6 +113,68 @@ class Tests(unittest.TestCase):
                     m.native(args, {}, {}, path, path)
                 build.assert_not_called()
 
+    def test_open_holds_until_closed(self):
+        import contextlib
+        import threading
+        from types import SimpleNamespace
+        events = []
+
+        @contextlib.contextmanager
+        def session(*_):
+            events.append("start")
+            try:
+                yield SimpleNamespace(poll=lambda: None)
+            finally:
+                events.append("stop")
+        with tempfile.TemporaryDirectory() as d, patch.object(m, "session", session):
+            out, lock = Path(d), Path(d) / "native.lock"
+
+            def work():
+                with m.lease(lock, 0):
+                    m.hold(out, out, {}, {}, "android", None, 1)
+            thread = threading.Thread(target=work)
+            thread.start()
+            m.wait_for(lambda: events == ["start"], 5, "시작 안 됨")
+            with self.assertRaises(RuntimeError):
+                with m.lease(lock, 0):
+                    self.fail()
+            m.close(out, lock)
+            thread.join(5)
+            self.assertEqual(events, ["start", "stop"])
+            self.assertFalse((out / "open").exists())
+            with self.assertRaises(RuntimeError):
+                m.close(out, lock)
+            m.hold(out, out, {}, {}, "ios", None, 0)
+            self.assertEqual(events, ["start", "stop"] * 2)
+
+    def test_open_cleans_up_when_metro_dies(self):
+        import contextlib
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as d, patch.object(
+                m, "session", lambda *_: contextlib.nullcontext(SimpleNamespace(poll=lambda: 1))):
+            with self.assertRaises(RuntimeError):
+                m.hold(Path(d), Path(d), {}, {}, "ios", None, 1)
+            self.assertFalse((Path(d) / "open").exists())
+
+    def test_open_respects_busy_device(self):
+        from types import SimpleNamespace
+        args = SimpleNamespace(command="open", platform="ios", reviewed=False, minutes=1)
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d)
+            (path / "ios.hash").write_text("same")
+            with (patch.object(m, "artifact", return_value=path),
+                  patch.object(m, "fingerprint", return_value="same"),
+                  patch.object(m, "snapshot", return_value=(["unowned"], [])),
+                  patch.object(m, "free_space", return_value=90),
+                  patch.object(m, "listening", return_value=False),
+                  patch.object(m, "hold") as hold):
+                with self.assertRaises(RuntimeError):
+                    m.native(args, {}, {}, path, path)
+                hold.assert_not_called()
+                m.snapshot.return_value = ([], [])
+                m.native(args, {}, {}, path, path)
+                hold.assert_called_once()
+
     def test_changed_prebuild(self):
         with patch.object(m, "run") as run, patch.object(m, "git", return_value=" M file"):
             with self.assertRaises(RuntimeError):
